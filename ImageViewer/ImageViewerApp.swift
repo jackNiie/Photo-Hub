@@ -28,8 +28,23 @@ final class AppState {
     }
 }
 
+// MARK: - Finder 双击 / 「打开方式」交给它处理
+// 系统只会给实现了 application(_:open:) 的应用投递文件；不实现的话，
+// 即使 Info.plist 声明了图片类型，双击也是打开一个空窗口。
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        // 冷启动时窗口和 Store 都还在初始化，等这一圈主线程跑完再塞进去
+        DispatchQueue.main.async {
+            AppState.shared.store.load(urls: urls)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+}
+
 @main
 struct ImageViewerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private var state: AppState { AppState.shared }
 
     var body: some Scene {
