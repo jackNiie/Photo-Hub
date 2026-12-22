@@ -202,7 +202,8 @@ final class LibraryStore: ObservableObject {
         items = allItems
         selection = allItems.isEmpty ? nil : 0
         isSlideshow = false
-        isImmersive = false
+        // 临时查看只有聚焦这一种形态，不再有舞台层
+        isImmersive = true
     }
 
     func load(urls: [URL]) {

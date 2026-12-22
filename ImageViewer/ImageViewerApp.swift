@@ -45,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
     }
+
+    // 临时查看的窗口关掉就等于用完这张图，直接退出，不留在 Dock 里空跑
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        AppState.shared.store.isTemporary
+    }
 }
 
 @main
@@ -117,14 +122,16 @@ struct ImageViewerApp: App {
 
                 Button("悬浮显示") { state.store.displayMode = .floating }
                     .keyboardShortcut("1", modifiers: .command)
+                    .disabled(state.store.isTemporary)
                 Button("相册显示") { state.store.displayMode = .grid }
                     .keyboardShortcut("2", modifiers: .command)
+                    .disabled(state.store.isTemporary)
 
                 Button(state.store.isImmersive ? "退出放大" : "放大查看") {
                     state.store.isImmersive.toggle()
                 }
                 .keyboardShortcut(.return, modifiers: [.command, .option])
-                .disabled(!state.store.hasImages)
+                .disabled(!state.store.hasImages || state.store.isTemporary)
 
                 Divider()
 

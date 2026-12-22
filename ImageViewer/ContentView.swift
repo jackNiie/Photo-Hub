@@ -453,11 +453,16 @@ struct ContentView: View {
             switch event.keyCode {
             case 53: // Esc
                 if store.isImmersive {
-                    store.isImmersive = false
+                    // 临时查看只有聚焦这一层，Esc 直接关窗口收工
+                    if store.isTemporary {
+                        NSApp.keyWindow?.close()
+                    } else {
+                        store.isImmersive = false
+                    }
                     return nil
                 }
             case 49: // 空格
-                if store.hasImages {
+                if store.hasImages, !store.isTemporary {
                     store.isImmersive.toggle()
                     return nil
                 }
@@ -1047,6 +1052,7 @@ struct GridCell: View {
 struct ImmersiveView: View {
     @EnvironmentObject private var store: LibraryStore
     @EnvironmentObject private var canvas: CanvasController
+    @EnvironmentObject private var options: ViewOptions
 
     let image: NSImage?
     let info: ImageInfo?
@@ -1105,8 +1111,21 @@ struct ImmersiveView: View {
                 chromeButton("arrow.up.left.and.arrow.down.right", help: "适应窗口（⌘9）") { canvas.fitToWindow() }
                 chromeButton("1.magnifyingglass", help: "实际大小（⌘0）") { canvas.actualSize() }
                 chromeButton("rotate.left", help: "向左旋转（⇧⌘R）") { canvas.rotate(clockwise: false) }
-                chromeButton("xmark", help: "退出放大（Esc）") {
-                    withAnimation(.easeOut(duration: 0.2)) { store.isImmersive = false }
+                chromeButton(options.pinned ? "pin.fill" : "pin",
+                             help: options.pinned ? "取消置顶" : "窗口置顶",
+                             active: options.pinned) {
+                    options.pinned.toggle()
+                    applyWindowPin(options.pinned)
+                }
+                chromeButton("xmark", help: store.isTemporary ? "关闭（Esc）" : "退出放大（Esc）") {
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        // 临时查看没有舞台层可退，直接收窗口
+                        if store.isTemporary {
+                            NSApp.keyWindow?.close()
+                        } else {
+                            store.isImmersive = false
+                        }
+                    }
                 }
             }
         }
