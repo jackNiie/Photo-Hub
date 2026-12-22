@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+
+# 构建产物
+build/
+dist/
+DerivedData/
+*.xcarchive
+
+# 本机打包出来的拷贝
+*.zip
+
+# Xcode 用户级文件
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/
+
+# Swift Package Manager（如果以后加了依赖）
+.build/
+.swiftpm/
+Package.resolved
