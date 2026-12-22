@@ -88,6 +88,8 @@ final class LibraryStore: ObservableObject {
     @Published var alertMessage: String?
     @Published var displayMode: DisplayMode = .floating
     @Published var isImmersive = false
+    /// 临时查看：从 Finder 双击进来的几张图，只摆在窗口里看，不并入图库、不记忆文件夹
+    @Published var isTemporary = false
 
     static let supportedExtensions: Set<String> = [
         "jpg", "jpeg", "png", "gif", "webp", "heic", "heif",
@@ -170,6 +172,8 @@ final class LibraryStore: ObservableObject {
 
     func removeSource(_ folder: URL) {
         allItems.removeAll { $0.folder == folder }
+        // 从图库摘掉的来源也不再记忆，否则下次启动又冒出来
+        forget(folder)
         if sourceFilter == folder { sourceFilter = nil }
         recomputeSources()
         sortAll()
@@ -180,7 +184,29 @@ final class LibraryStore: ObservableObject {
         sourceFilter = nil
     }
 
+    /// 临时查看：从 Finder 双击 / 「打开方式」进来的图，只摆在窗口里看
+    /// 不并入图库、不动已记住的文件夹，也不去扫图库——图轻量、开得快
+    func openTemporary(urls: [URL]) {
+        let files = Self.collect(from: urls)
+        guard !files.isEmpty else {
+            alertMessage = "这个文件不是支持的图片格式。\n支持 JPG、PNG、HEIC、WebP、GIF、TIFF、BMP 等。"
+            return
+        }
+
+        isTemporary = true
+        allItems = files
+            .map { ImageItem(url: $0) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        sources = []
+        sourceFilter = nil
+        items = allItems
+        selection = allItems.isEmpty ? nil : 0
+        isSlideshow = false
+        isImmersive = false
+    }
+
     func load(urls: [URL]) {
+        isTemporary = false
         let collected = Self.collect(from: urls)
 
         guard !collected.isEmpty else {
@@ -193,10 +219,17 @@ final class LibraryStore: ObservableObject {
         recomputeSources()
         sourceFilter = nil
         rebuild(preserve: nil)
+
+        // 用「打开文件夹」换掉整个图库时，记住的文件夹也跟着换；
+        // 只是打开了几张图片（比如 Finder 双击）则不动已记住的文件夹
+        let dirs = Self.directories(in: urls)
+        if !dirs.isEmpty { savedFolderPaths = dirs.map(\.path) }
     }
 
     /// 往当前图库里追加（不清空）：可以是图片，也可以是文件夹，文件夹只展开一层
     func add(urls: [URL]) {
+        // 主动往图库里加东西，就退出临时查看
+        isTemporary = false
         let collected = Self.collect(from: urls)
 
         guard !collected.isEmpty else {
@@ -218,6 +251,8 @@ final class LibraryStore: ObservableObject {
         allItems.append(contentsOf: added)
         sortAll()
         recomputeSources()
+        // 加进来的文件夹要记住，下次启动还在
+        remember(Self.directories(in: urls))
 
         // 新加的图不在当前筛选里就切回「全部」，否则看起来像没加进来
         if let filter = sourceFilter, added.contains(where: { $0.folder != filter }) {
@@ -260,6 +295,62 @@ final class LibraryStore: ObservableObject {
         if let index = items.firstIndex(where: { $0.id == item.id }) {
             selection = index
         }
+    }
+
+    // MARK: 记住的文件夹
+    // 只存路径：这个 app 不开沙盒，重开时按路径重新读一遍就够了；
+    // 目录被删或改名时会自动从记忆里清掉，不弹错。
+
+    private static let foldersKey = "LibraryFolders"
+
+    private var savedFolderPaths: [String] {
+        get { UserDefaults.standard.stringArray(forKey: Self.foldersKey) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.foldersKey) }
+    }
+
+    /// 把文件夹记进偏好里（重复的不会加两次）
+    private func remember(_ folders: [URL]) {
+        guard !folders.isEmpty else { return }
+        var paths = savedFolderPaths
+        for folder in folders where !paths.contains(folder.path) {
+            paths.append(folder.path)
+        }
+        savedFolderPaths = paths
+    }
+
+    private func forget(_ folder: URL) {
+        savedFolderPaths = savedFolderPaths.filter { $0 != folder.path }
+    }
+
+    /// 从一组 URL 里挑出真正的文件夹
+    static func directories(in urls: [URL]) -> [URL] {
+        urls.compactMap { url in
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else { return nil }
+            return url.standardizedFileURL
+        }
+    }
+
+    /// 启动时把上次记住的文件夹重新装进图库
+    @discardableResult
+    func restoreSavedFolders() -> Bool {
+        let urls = savedFolderPaths.map { URL(fileURLWithPath: $0) }
+        guard !urls.isEmpty else { return false }
+
+        let existing = urls.filter { FileManager.default.fileExists(atPath: $0.path) }
+        if existing.count != urls.count { savedFolderPaths = existing.map(\.path) }
+        guard !existing.isEmpty else { return false }
+
+        let collected = Self.collect(from: existing)
+        guard !collected.isEmpty else { return false }
+
+        allItems = collected.map { ImageItem(url: $0) }
+        sortAll()
+        recomputeSources()
+        sourceFilter = nil
+        rebuild(preserve: nil)
+        return true
     }
 
     // MARK: 私有

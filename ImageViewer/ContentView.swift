@@ -87,6 +87,8 @@ extension View {
 
 final class ViewOptions: ObservableObject {
     @Published var showInfo = false
+    /// 窗口是否置顶（浮在其它窗口之上）
+    @Published var pinned = UserDefaults.standard.bool(forKey: "PinWindow")
     /// 图库里当前滚到哪一天（顶部信息栏显示用）
     @Published var sectionTitle = ""
     @Published var sectionCount = 0
@@ -211,6 +213,13 @@ struct ContentView: View {
                         .lineLimit(1)
 
                     HStack(spacing: 7) {
+                        // 双击图片进来的：标一下，别让人以为是图库里的图
+                        if store.isTemporary {
+                            Text("临时查看")
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Color.accentColor.opacity(0.95))
+                            dot
+                        }
                         // 图库模式：这里显示当前滚到的日期分组
                         if store.displayMode == .grid, !options.sectionTitle.isEmpty {
                             Text(options.sectionTitle)
@@ -257,6 +266,12 @@ struct ContentView: View {
                     }
                     chromeButton("info.circle", help: "图片信息（⌘I）", active: options.showInfo) {
                         options.showInfo.toggle()
+                    }
+                    chromeButton(options.pinned ? "pin.fill" : "pin",
+                                 help: options.pinned ? "取消置顶" : "窗口置顶",
+                                 active: options.pinned) {
+                        options.pinned.toggle()
+                        applyWindowPin(options.pinned)
                     }
 
                     divider
@@ -488,6 +503,19 @@ struct ContentView: View {
             if let first = urls.first {
                 store.load(urls: [first])
                 if urls.count > 1 { store.add(urls: Array(urls.dropFirst())) }
+            }
+        } else {
+            // 正常启动：把上次记住的文件夹装回来。
+            // 但如果 Finder 已经把图片送进来了（临时查看），就别去扫图库了
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                guard !AppDelegate.openedFilesAtLaunch, !store.isTemporary else { return }
+                store.restoreSavedFolders()
+            }
+        }
+        // 上次退出时是置顶状态就恢复；窗口这时可能还没建好，等一拍
+        if options.pinned {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                applyWindowPin(true)
             }
         }
         if env["IV_STRESS"] != nil || UserDefaults.standard.bool(forKey: "IVStress") {
@@ -1129,6 +1157,15 @@ struct ImmersiveView: View {
 }
 
 // MARK: - 通用小件
+
+/// 窗口置顶：对所有普通窗口生效（跳过面板），并把当前选择记进偏好，
+/// 下次打开还是同样的状态
+func applyWindowPin(_ on: Bool) {
+    UserDefaults.standard.set(on, forKey: "PinWindow")
+    for window in NSApp.windows where !(window is NSPanel) && window.contentView != nil {
+        window.level = on ? .floating : .normal
+    }
+}
 
 func chromeButton(_ symbol: String,
                   help: String,

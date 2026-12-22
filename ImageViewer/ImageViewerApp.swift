@@ -33,10 +33,15 @@ final class AppState {
 // 即使 Info.plist 声明了图片类型，双击也是打开一个空窗口。
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// 冷启动时 Finder 就把文件送进来了：用来拦住「顺手把图库也载入」的行为
+    static var openedFilesAtLaunch = false
+
     func application(_ application: NSApplication, open urls: [URL]) {
+        Self.openedFilesAtLaunch = true
         // 冷启动时窗口和 Store 都还在初始化，等这一圈主线程跑完再塞进去
         DispatchQueue.main.async {
-            AppState.shared.store.load(urls: urls)
+            // 临时查看：只显示这几张，不并入图库、不加载图库
+            AppState.shared.store.openTemporary(urls: urls)
             NSApp.activate(ignoringOtherApps: true)
         }
     }
@@ -127,6 +132,12 @@ struct ImageViewerApp: App {
                     state.options.showInfo.toggle()
                 }
                 .keyboardShortcut("i", modifiers: .command)
+
+                Button(state.options.pinned ? "取消窗口置顶" : "窗口置顶") {
+                    state.options.pinned.toggle()
+                    applyWindowPin(state.options.pinned)
+                }
+                .keyboardShortcut("t", modifiers: .command)
             }
         }
     }
